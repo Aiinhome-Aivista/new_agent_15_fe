@@ -108,8 +108,12 @@ export const fetchQAApproved = async () => {
   const r = await apiClient.get('/api/qa/approved');
   return r.data;
 };
-export const submitQADecision = async (storyId, decision, comments = '') => {
-  const r = await apiClient.post(`/api/qa/${storyId}/decision`, { decision, comments });
+export const submitQADecision = async (storyId, decision, comments = '', mergeTargets = null) => {
+  const payload = { decision, comments };
+  if (Array.isArray(mergeTargets) && mergeTargets.length > 0) {
+    payload.merge_targets = mergeTargets;
+  }
+  const r = await apiClient.post(`/api/qa/${storyId}/decision`, payload);
   return r.data;
 };
 export const fetchPipelineLogs = async (storyId, sinceId = 0) => {

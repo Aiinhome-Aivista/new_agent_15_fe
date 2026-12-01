@@ -128,6 +128,24 @@ export default function QADashboard() {
   const [conflictData, setConflictData] = useState(null);
   const [resyncing, setResyncing] = useState(false);
 
+  // Selected PR targets to merge when approving (default: all linked PRs)
+  const [mergeTargets, setMergeTargets] = useState([]);
+
+  useEffect(() => {
+    if (!selected?.pr) {
+      setMergeTargets([]);
+      return;
+    }
+    const defaults = [];
+    if (selected.pr.pr_number && selected.pr.pr_url && selected.pr.pr_url !== 'skipped') {
+      defaults.push('primary');
+    }
+    if (selected.pr.secondary_pr_number && selected.pr.secondary_pr_url && selected.pr.secondary_pr_url !== 'skipped') {
+      defaults.push('secondary');
+    }
+    setMergeTargets(defaults);
+  }, [selected]);
+
   // Reset pagination when tab or history filter changes
   useEffect(() => {
     setCurrentPage(1);
@@ -193,7 +211,7 @@ export default function QADashboard() {
     setError(null);
     try {
       const commentToSend = approveComment.trim() || 'Approved by QA Reviewer — verified all acceptance criteria.';
-      await submitQADecision(story.id, 'approved', commentToSend);
+      await submitQADecision(story.id, 'approved', commentToSend, mergeTargets);
       showAlert(`"${story.title}" approved and merged. Story marked DONE.`);
       setSelected(null);
       setApproveModal(false);
@@ -205,7 +223,7 @@ export default function QADashboard() {
       if (errRes && (e.response?.status === 409 || errRes.can_resync)) {
         setConflictData(errRes);
       }
-      setError(errRes?.error || 'Approval failed.');
+      setError(errRes?.details || errRes?.error || errRes?.message || 'Approval failed.');
     } finally {
       setSubmitting(false);
     }
@@ -893,11 +911,43 @@ export default function QADashboard() {
                   ) : approveModal ? (
                     <div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '0.5rem', color: 'var(--da-success)', fontWeight: 700, fontSize: '0.9rem' }}>
-                        <CheckCircle2 size={18} /> Approve & Merge PR #{selected.pr?.pr_number}
+                        <CheckCircle2 size={18} /> Approve & Merge {selected.pr?.secondary_pr_number ? 'Repository Pull Requests' : `PR #${selected.pr?.pr_number}`}
                       </div>
                       <p style={{ fontSize: '0.8rem', color: 'var(--da-muted)', margin: '0 0 0.75rem 0' }}>
-                        This will squash-merge the feature branch into base branch on GitHub, mark the story as DONE, and transition Jira to Done.
+                        This will squash-merge all selected Pull Requests into their base branches on GitHub, mark the story as DONE, and transition Jira to Done.
                       </p>
+                      {(selected.pr?.pr_number || selected.pr?.secondary_pr_number) && (
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.65rem', marginBottom: '0.85rem' }}>
+                          {selected.pr?.pr_number && selected.pr?.pr_url && selected.pr.pr_url !== 'skipped' && (
+                            <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.82rem', fontWeight: 600, background: 'var(--da-bg)', border: '1px solid var(--da-border)', padding: '0.4rem 0.75rem', borderRadius: '6px', cursor: 'pointer' }}>
+                              <input
+                                type="checkbox"
+                                checked={mergeTargets.includes('primary')}
+                                onChange={(e) => {
+                                  setMergeTargets((prev) =>
+                                    e.target.checked ? [...new Set([...prev, 'primary'])] : prev.filter((k) => k !== 'primary')
+                                  );
+                                }}
+                              />
+                              <span>{selected.pr.repo_name ? `${selected.pr.repo_name} #${selected.pr.pr_number}` : `Primary PR #${selected.pr.pr_number}`}</span>
+                            </label>
+                          )}
+                          {selected.pr?.secondary_pr_number && selected.pr?.secondary_pr_url && selected.pr.secondary_pr_url !== 'skipped' && (
+                            <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.82rem', fontWeight: 600, background: 'var(--da-bg)', border: '1px solid var(--da-border)', padding: '0.4rem 0.75rem', borderRadius: '6px', cursor: 'pointer' }}>
+                              <input
+                                type="checkbox"
+                                checked={mergeTargets.includes('secondary')}
+                                onChange={(e) => {
+                                  setMergeTargets((prev) =>
+                                    e.target.checked ? [...new Set([...prev, 'secondary'])] : prev.filter((k) => k !== 'secondary')
+                                  );
+                                }}
+                              />
+                              <span>{selected.pr.secondary_repo_name ? `${selected.pr.secondary_repo_name} #${selected.pr.secondary_pr_number}` : `Secondary PR #${selected.pr.secondary_pr_number}`}</span>
+                            </label>
+                          )}
+                        </div>
+                      )}
                       <label style={{ fontSize: '0.82rem', color: 'var(--da-muted)', marginBottom: '0.4rem', display: 'block', fontWeight: 600 }}>
                         QA Approval Comments (optional):
                       </label>
@@ -914,7 +964,12 @@ export default function QADashboard() {
                           className="da-btn da-btn-primary" 
                           style={{ background: 'var(--da-success)', borderColor: 'var(--da-success)', color: '#fff' }} 
                           onClick={() => handleApproveSubmit(selected)} 
-                          disabled={submitting}
+                          disabled={
+                            submitting ||
+                            ((Boolean(selected.pr?.pr_number && selected.pr?.pr_url !== 'skipped') ||
+                              Boolean(selected.pr?.secondary_pr_number && selected.pr?.secondary_pr_url !== 'skipped')) &&
+                              mergeTargets.length === 0)
+                          }
                         >
                           {submitting ? (
                             <><RefreshCw size={14} className="lucide-animated-spin" /> Merging & Approving...</>
