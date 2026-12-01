@@ -291,6 +291,10 @@ export default function LeadDashboard() {
                           prNumber={selectedPR.pr_number}
                           prUrl={selectedPR.pr_url}
                           cachedSummary={selectedPR.pr_summary}
+                          repoName={selectedPR.repo_name}
+                          secondaryPrNumber={selectedPR.secondary_pr_number}
+                          secondaryPrUrl={selectedPR.secondary_pr_url}
+                          secondaryRepoName={selectedPR.secondary_repo_name}
                         />
 
                         {/* Modal Action Footer */}

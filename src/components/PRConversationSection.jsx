@@ -7,17 +7,33 @@ import {
 import LoadingSpinner from './LoadingSpinner';
 import { fetchPRConversation } from '../services/api';
 
-export default function PRConversationSection({ prId, prNumber, prUrl, cachedSummary }) {
+export default function PRConversationSection({
+  prId,
+  prNumber,
+  prUrl,
+  cachedSummary,
+  repoName,
+  secondaryPrNumber,
+  secondaryPrUrl,
+  secondaryRepoName,
+}) {
   const [expanded, setExpanded] = useState(false);
   const [loading, setLoading] = useState(false);
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
+  const [activeRepoKey, setActiveRepoKey] = useState('primary');
 
   useEffect(() => {
-    if (expanded && !data && prId) {
+    setData(null);
+    setError(null);
+    setActiveRepoKey('primary');
+  }, [prId]);
+
+  useEffect(() => {
+    if (expanded && !data && !error && !loading && prId) {
       loadConversation();
     }
-  }, [expanded, prId]);
+  }, [expanded, prId, data, error, loading]);
 
   const loadConversation = async () => {
     if (!prId) return;
@@ -90,7 +106,71 @@ export default function PRConversationSection({ prId, prNumber, prUrl, cachedSum
     );
   };
 
-  const totalComments = (data?.issue_comments?.length || 0) + (data?.review_comments?.length || 0);
+  const hasValidSecondaryProp = Boolean(
+    secondaryPrNumber || (secondaryPrUrl && secondaryPrUrl !== '#' && secondaryPrUrl !== 'skipped')
+  );
+
+  const apiRepos = Array.isArray(data?.conversations_by_repo) ? data.conversations_by_repo : [];
+  const repoEntries = (() => {
+    if (apiRepos.length > 0) {
+      return apiRepos;
+    }
+
+    const fallbackEntries = [];
+    const marker = '### 📦 Secondary Repository';
+    let primarySummary = cachedSummary || '';
+    let secondarySummary = '';
+    if (primarySummary.includes(marker)) {
+      const idx = primarySummary.indexOf(marker);
+      secondarySummary = primarySummary.slice(idx).trim();
+      primarySummary = primarySummary.slice(0, idx).trim();
+    }
+
+    fallbackEntries.push({
+      key: 'primary',
+      repo_name: repoName || 'Primary Repo',
+      pr_number: prNumber || null,
+      pr_url: prUrl || null,
+      conversation_summary: data?.conversation_summary || primarySummary,
+      issue_comments: data?.issue_comments || [],
+      reviews: data?.reviews || [],
+      review_comments: data?.review_comments || [],
+    });
+
+    if (hasValidSecondaryProp || secondarySummary) {
+      fallbackEntries.push({
+        key: 'secondary',
+        repo_name: secondaryRepoName || 'Secondary Repo',
+        pr_number: secondaryPrNumber || null,
+        pr_url: secondaryPrUrl || null,
+        conversation_summary: secondarySummary,
+        issue_comments: [],
+        reviews: [],
+        review_comments: [],
+      });
+    }
+
+    return fallbackEntries;
+  })();
+
+  const activeEntry = repoEntries.find((entry) => entry.key === activeRepoKey) || repoEntries[0] || {
+    key: 'primary',
+    repo_name: repoName || 'Primary Repo',
+    pr_number: prNumber,
+    pr_url: prUrl,
+    conversation_summary: data?.conversation_summary || cachedSummary || '',
+    issue_comments: data?.issue_comments || [],
+    reviews: data?.reviews || [],
+    review_comments: data?.review_comments || [],
+  };
+
+  const hasMultipleRepos = repoEntries.length > 1;
+  const totalComments = hasMultipleRepos
+    ? repoEntries.reduce(
+        (acc, entry) => acc + (entry.issue_comments?.length || 0) + (entry.review_comments?.length || 0),
+        0
+      )
+    : (activeEntry.issue_comments?.length || 0) + (activeEntry.review_comments?.length || 0);
 
   return (
     <div style={{
@@ -132,7 +212,27 @@ export default function PRConversationSection({ prId, prNumber, prUrl, cachedSum
             <span style={{ fontSize: '0.75rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--da-text, #f1f5f9)' }}>
               GitHub PR Conversation History
             </span>
-            {prNumber ? (
+            {hasMultipleRepos ? (
+              repoEntries
+                .filter((entry) => entry.pr_number)
+                .map((entry) => (
+                  <span
+                    key={entry.key}
+                    style={{
+                      fontSize: '0.7rem',
+                      fontFamily: 'monospace',
+                      padding: '1px 5px',
+                      background: 'var(--da-bg, #0e121b)',
+                      borderRadius: '4px',
+                      color: entry.key === activeEntry.key ? 'var(--da-accent, #38bdf8)' : 'var(--da-muted, #94a3b8)',
+                      border: '1px solid var(--da-border, #222b3b)',
+                      fontWeight: 600
+                    }}
+                  >
+                    #{entry.pr_number}
+                  </span>
+                ))
+            ) : prNumber ? (
               <span style={{
                 fontSize: '0.7rem',
                 fontFamily: 'monospace',
@@ -185,9 +285,9 @@ export default function PRConversationSection({ prId, prNumber, prUrl, cachedSum
               <RefreshCw size={13} className={loading ? 'animate-spin' : ''} />
             </button>
           )}
-          {prUrl && prUrl !== '#' && (
+          {(activeEntry.pr_url || prUrl) && (activeEntry.pr_url || prUrl) !== '#' && (activeEntry.pr_url || prUrl) !== 'skipped' && (
             <a
-              href={prUrl}
+              href={activeEntry.pr_url || prUrl}
               target="_blank"
               rel="noreferrer"
               onClick={(e) => e.stopPropagation()}
@@ -198,7 +298,7 @@ export default function PRConversationSection({ prId, prNumber, prUrl, cachedSum
                 alignItems: 'center',
                 textDecoration: 'none'
               }}
-              title="Open PR on GitHub"
+              title={`Open ${activeEntry.pr_number ? `PR #${activeEntry.pr_number}` : 'PR'} on GitHub`}
             >
               <ExternalLink size={13} />
             </a>
@@ -234,42 +334,121 @@ export default function PRConversationSection({ prId, prNumber, prUrl, cachedSum
             }}>
               <p style={{ fontWeight: 600, margin: '0 0 4px' }}>Unable to fetch live GitHub conversation:</p>
               <p style={{ margin: 0, fontSize: '0.75rem', color: 'var(--da-muted)' }}>{error}</p>
-              {cachedSummary && (
+              {(activeEntry.conversation_summary || cachedSummary) && (
                 <div style={{ marginTop: '8px', paddingTop: '8px', borderTop: '1px solid var(--da-border)' }}>
                   <span style={{ fontWeight: 600, color: 'var(--da-text)' }}>Cached PR Summary:</span>
                   <div style={{ margin: '4px 0 0', color: 'var(--da-text)' }} className="markdown-content">
-                    <ReactMarkdown>{cachedSummary}</ReactMarkdown>
+                    <ReactMarkdown>{activeEntry.conversation_summary || cachedSummary}</ReactMarkdown>
                   </div>
                 </div>
               )}
             </div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+              {/* Per-repo Conversation Switcher for multi-repo PRs */}
+              {hasMultipleRepos && (
+                <div style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '8px',
+                  paddingBottom: '8px',
+                  borderBottom: '1px solid var(--da-border, #222b3b)'
+                }}>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                    {repoEntries.map((entry) => {
+                      const isActive = entry.key === activeEntry.key;
+                      const entryComments = (entry.issue_comments?.length || 0) + (entry.review_comments?.length || 0);
+                      return (
+                        <button
+                          key={entry.key}
+                          type="button"
+                          onClick={() => setActiveRepoKey(entry.key)}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '6px',
+                            padding: '5px 10px',
+                            borderRadius: '6px',
+                            fontSize: '0.72rem',
+                            fontWeight: 600,
+                            cursor: 'pointer',
+                            border: isActive
+                              ? '1px solid rgba(56, 189, 248, 0.5)'
+                              : '1px solid var(--da-border, #222b3b)',
+                            background: isActive
+                              ? 'rgba(56, 189, 248, 0.14)'
+                              : 'var(--da-surface-2, #1b2230)',
+                            color: isActive ? '#38bdf8' : 'var(--da-muted, #94a3b8)'
+                          }}
+                        >
+                          <span>{entry.repo_name || (entry.key === 'secondary' ? 'Secondary Repo' : 'Primary Repo')}</span>
+                          {entry.pr_number ? (
+                            <span style={{ fontFamily: 'monospace', opacity: 0.9 }}>#{entry.pr_number}</span>
+                          ) : null}
+                          <span style={{
+                            fontSize: '0.65rem',
+                            padding: '0 5px',
+                            borderRadius: '999px',
+                            background: 'rgba(148, 163, 184, 0.15)',
+                            color: isActive ? '#38bdf8' : 'var(--da-muted, #94a3b8)'
+                          }}>
+                            {entryComments}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {activeEntry.pr_url && activeEntry.pr_url !== '#' && activeEntry.pr_url !== 'skipped' && (
+                    <a
+                      href={activeEntry.pr_url}
+                      target="_blank"
+                      rel="noreferrer"
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        fontSize: '0.7rem',
+                        color: '#38bdf8',
+                        textDecoration: 'none',
+                        fontWeight: 600
+                      }}
+                    >
+                      Open {activeEntry.pr_number ? `#${activeEntry.pr_number}` : 'PR'} on GitHub
+                      <ExternalLink size={12} />
+                    </a>
+                  )}
+                </div>
+              )}
+
               {/* Summary Markdown if available */}
-              {data?.conversation_summary && (
+              {activeEntry.conversation_summary && (
                 <div style={{
                   padding: '0.75rem',
                   background: 'var(--da-surface-2, #1b2230)',
                   border: '1px solid var(--da-border, #222b3b)',
                   borderRadius: '6px'
                 }}>
-                  <div style={{ fontSize: '0.7rem', fontWeight: 700, uppercase: 'true', letterSpacing: '0.04em', color: 'var(--da-muted)', marginBottom: '6px' }}>
-                    Conversation Timeline & Summary
+                  <div style={{ fontSize: '0.7rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--da-muted)', marginBottom: '6px' }}>
+                    {hasMultipleRepos
+                      ? `${activeEntry.repo_name || activeEntry.key} PR Summary${activeEntry.pr_number ? ` (#${activeEntry.pr_number})` : ''}`
+                      : 'Conversation Timeline & Summary'}
                   </div>
                   <div style={{ color: 'var(--da-text)', lineHeight: '1.5', overflowX: 'auto' }}>
-                    <ReactMarkdown>{data.conversation_summary}</ReactMarkdown>
+                    <ReactMarkdown>{activeEntry.conversation_summary}</ReactMarkdown>
                   </div>
                 </div>
               )}
 
               {/* Reviews List */}
-              {data?.reviews && data.reviews.length > 0 && (
+              {activeEntry.reviews && activeEntry.reviews.length > 0 && (
                 <div>
                   <div style={{ fontSize: '0.7rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--da-muted)', marginBottom: '6px' }}>
-                    Reviewer Decisions ({data.reviews.length})
+                    Reviewer Decisions ({activeEntry.reviews.length})
                   </div>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                    {data.reviews.map((rev, idx) => (
+                    {activeEntry.reviews.map((rev, idx) => (
                       <div 
                         key={idx} 
                         style={{
@@ -317,13 +496,13 @@ export default function PRConversationSection({ prId, prNumber, prUrl, cachedSum
               )}
 
               {/* Discussion Comments List */}
-              {data?.issue_comments && data.issue_comments.length > 0 && (
+              {activeEntry.issue_comments && activeEntry.issue_comments.length > 0 && (
                 <div>
                   <div style={{ fontSize: '0.7rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--da-muted)', marginBottom: '6px' }}>
-                    Discussion Comments ({data.issue_comments.length})
+                    Discussion Comments ({activeEntry.issue_comments.length})
                   </div>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                    {data.issue_comments.map((comment, idx) => (
+                    {activeEntry.issue_comments.map((comment, idx) => (
                       <div 
                         key={idx} 
                         style={{
@@ -367,9 +546,13 @@ export default function PRConversationSection({ prId, prNumber, prUrl, cachedSum
               )}
 
               {/* No comments placeholder */}
-              {!data?.conversation_summary && (!data?.issue_comments || data.issue_comments.length === 0) && (!data?.reviews || data.reviews.length === 0) && (
+              {!activeEntry.conversation_summary && (!activeEntry.issue_comments || activeEntry.issue_comments.length === 0) && (!activeEntry.reviews || activeEntry.reviews.length === 0) && (
                 <div style={{ textAlign: 'center', padding: '1rem', color: 'var(--da-muted)' }}>
-                  <p style={{ margin: 0 }}>No discussion comments or reviews on this PR yet.</p>
+                  <p style={{ margin: 0 }}>
+                    {hasMultipleRepos
+                      ? `No discussion comments or reviews on ${activeEntry.repo_name || activeEntry.key} PR yet.`
+                      : 'No discussion comments or reviews on this PR yet.'}
+                  </p>
                 </div>
               )}
             </div>

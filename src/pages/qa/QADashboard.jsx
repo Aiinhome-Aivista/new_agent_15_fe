@@ -870,6 +870,10 @@ export default function QADashboard() {
                         prNumber={selected.pr.pr_number}
                         prUrl={selected.pr.pr_url}
                         cachedSummary={selected.pr.pr_summary}
+                        repoName={selected.pr.repo_name}
+                        secondaryPrNumber={selected.pr.secondary_pr_number}
+                        secondaryPrUrl={selected.pr.secondary_pr_url}
+                        secondaryRepoName={selected.pr.secondary_repo_name}
                       />
                     </div>
                   ) : (
